@@ -23,6 +23,7 @@ import { IndicatorDataPoint, IndicatorMetadata, Region } from './types';
 import IndicatorChart from './components/IndicatorChart';
 import InefficiencyIndex from './components/InefficiencyIndex';
 import MethodologyPanel from './components/MethodologyPanel';
+import { METADATA_LIST, STATES_LIST, FALLBACK_DETAILS } from './fallbackData';
 
 export default function App() {
   const [indicators, setIndicators] = useState<IndicatorMetadata[]>([]);
@@ -41,44 +42,135 @@ export default function App() {
         setIsLoading(true);
         setError(null);
 
-        // Fetch indicators and states metadata
-        const [indResponse, statesResponse] = await Promise.all([
-          fetch('/api/indicators'),
-          fetch('/api/states'),
-        ]);
+        let indList: IndicatorMetadata[] = [];
+        let stList: Region[] = [];
+        let dataMap: Record<string, IndicatorDataPoint[]> = {};
+        let realMap: Record<string, boolean> = {};
 
-        if (!indResponse.ok || !statesResponse.ok) {
-          throw new Error('Falha ao conectar com o servidor da aplicação.');
+        // Detect environment or try fetching indicators/states metadata from Express backend
+        let useClientSideFallback = false;
+        try {
+          const [indResponse, statesResponse] = await Promise.all([
+            fetch('/api/indicators'),
+            fetch('/api/states'),
+          ]);
+
+          if (indResponse.ok && statesResponse.ok) {
+            indList = await indResponse.json();
+            stList = await statesResponse.json();
+          } else {
+            useClientSideFallback = true;
+          }
+        } catch (e) {
+          console.warn('Servidor local não respondendo, alternando para integração direta client-side:', e);
+          useClientSideFallback = true;
         }
 
-        const indList: IndicatorMetadata[] = await indResponse.json();
-        const stList: Region[] = await statesResponse.json();
+        if (useClientSideFallback) {
+          indList = METADATA_LIST;
+          stList = STATES_LIST;
+        }
 
         setIndicators(indList);
         setStates(stList);
 
-        // Pre-fetch all indicators data to populate the dynamic IVIG Index
+        // Fetch each indicator's data
         const dataPromises = indList.map(async (ind) => {
-          try {
-            const res = await fetch(`/api/data/${ind.id}`);
-            if (!res.ok) throw new Error(`Error fetching ${ind.id}`);
-            const result = await res.json();
-            return {
-              id: ind.id,
-              data: result.data || [],
-              isReal: result.isRealData ?? false,
-            };
-          } catch (e) {
-            console.error(`Falha no fetch inicial do indicador ${ind.id}`, e);
-            return { id: ind.id, data: [], isReal: false };
+          if (!useClientSideFallback) {
+            // Try backend API first
+            try {
+              const res = await fetch(`/api/data/${ind.id}`);
+              if (res.ok) {
+                const result = await res.json();
+                return {
+                  id: ind.id,
+                  data: result.data || [],
+                  isReal: result.isRealData ?? false,
+                };
+              }
+            } catch (e) {
+              console.warn(`Falha na API para ${ind.id}, tentando direto na API SIDRA ou base local:`, e);
+            }
           }
+
+          // Client-side fallback: fetch directly from SIDRA API from the browser
+          try {
+            console.log(`[CLIENT-SIDE] Buscando dados do IBGE SIDRA para: ${ind.name} (Tabela ${ind.tableCode})...`);
+            const nationalUrl = `https://api.sidra.ibge.gov.br/values/t/${ind.tableCode}/n1/all/v/${ind.variableCode}/p/last%2018`;
+            const stateUrl = `https://api.sidra.ibge.gov.br/values/t/${ind.tableCode}/n3/all/v/${ind.variableCode}/p/last%204`;
+
+            const fetchWithTimeout = async (url: string) => {
+              const controller = new AbortController();
+              const id = setTimeout(() => controller.abort(), 4000);
+              try {
+                const response = await fetch(url, { signal: controller.signal });
+                clearTimeout(id);
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                return await response.json();
+              } catch (err) {
+                clearTimeout(id);
+                throw err;
+              }
+            };
+
+            const [nationalRaw, stateRaw] = await Promise.all([
+              fetchWithTimeout(nationalUrl).catch(() => null),
+              fetchWithTimeout(stateUrl).catch(() => null)
+            ]);
+
+            const parseSidraResponse = (sidraJson: any[]): IndicatorDataPoint[] => {
+              if (!Array.isArray(sidraJson) || sidraJson.length <= 1) return [];
+              const header = sidraJson[0];
+              const dataItems = sidraJson.slice(1);
+              let periodKeyC = 'D3C';
+              let periodKeyN = 'D3N';
+
+              for (const [key, value] of Object.entries(header)) {
+                if (typeof value === 'string' && (value.includes('Trimestre') || value.includes('Mês') || value.includes('Ano') || value.includes('Período'))) {
+                  periodKeyN = key;
+                  periodKeyC = key.replace('N', 'C');
+                  break;
+                }
+              }
+
+              return dataItems
+                .map((item: any) => {
+                  const valStr = item.V;
+                  const value = (valStr === '-' || valStr === '...' || valStr === '..' || !valStr) ? 0 : parseFloat(valStr);
+                  return {
+                    periodCode: item[periodKeyC] || item.D3C || '',
+                    periodName: item[periodKeyN] || item.D3N || '',
+                    regionCode: item.D1C || '1',
+                    regionName: item.D1N || 'Brasil',
+                    value: isNaN(value) ? 0 : value,
+                  };
+                })
+                .filter(pt => pt.periodCode !== '');
+            };
+
+            let dataPoints: IndicatorDataPoint[] = [];
+            if (nationalRaw) dataPoints = [...dataPoints, ...parseSidraResponse(nationalRaw)];
+            if (stateRaw) dataPoints = [...dataPoints, ...parseSidraResponse(stateRaw)];
+
+            if (dataPoints.length > 0) {
+              dataPoints.sort((a, b) => a.periodCode.localeCompare(b.periodCode));
+              console.log(`[CLIENT-SIDE] Sucesso ao obter ${dataPoints.length} registros reais para ${ind.id}.`);
+              return { id: ind.id, data: dataPoints, isReal: true };
+            }
+          } catch (e: any) {
+            console.warn(`[CLIENT-SIDE] Falha na integração direta com o SIDRA para ${ind.id}:`, e.message);
+          }
+
+          // Absolute fallback: Local static high-fidelity database
+          const localDetails = FALLBACK_DETAILS[ind.id];
+          return {
+            id: ind.id,
+            data: localDetails ? localDetails.data : [],
+            isReal: false,
+          };
         });
 
         const results = await Promise.all(dataPromises);
-        
-        const dataMap: Record<string, IndicatorDataPoint[]> = {};
-        const realMap: Record<string, boolean> = {};
-        
         results.forEach((res) => {
           dataMap[res.id] = res.data;
           realMap[res.id] = res.isReal;
