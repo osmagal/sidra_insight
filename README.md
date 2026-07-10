@@ -2,6 +2,8 @@
 
 > Uma plataforma moderna e interativa para auditoria, visualização e análise em tempo real de indicadores socioeconômicos brasileiros diretamente da API oficial do IBGE SIDRA, com inteligência de cache híbrido e persistência em nuvem.
 
+🔗 **Demonstração Online:** [sidra-insight.vercel.app](https://sidra-insight.vercel.app/)
+
 ---
 
 ## 🌟 Recursos Principais
