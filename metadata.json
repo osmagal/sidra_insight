@@ -1,0 +1,6 @@
+{
+  "name": "Painel de Indicadores Sociais - IBGE SIDRA",
+  "description": "Painel interativo com séries temporais e dados demográficos, sociais e econômicos do Brasil coletados diretamente da API do SIDRA (IBGE).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
