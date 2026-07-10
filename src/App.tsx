@@ -24,6 +24,8 @@ import IndicatorChart from './components/IndicatorChart';
 import InefficiencyIndex from './components/InefficiencyIndex';
 import MethodologyPanel from './components/MethodologyPanel';
 import { METADATA_LIST, STATES_LIST, FALLBACK_DETAILS } from './fallbackData';
+// @ts-ignore
+import brazilFlag from './assets/images/brazil_flag_1783648003367.jpg';
 
 export default function App() {
   const [indicators, setIndicators] = useState<IndicatorMetadata[]>([]);
@@ -250,6 +252,22 @@ export default function App() {
               <span>Auditoria & Fontes</span>
             </button>
           </nav>
+
+          {/* Brazilian Flag Showcase */}
+          <div className="pt-2 border-t border-slate-800/40" id="sidebar-flag-showcase">
+            <div className="bg-slate-900/40 border border-slate-800/50 p-3 rounded-2xl flex flex-col items-center justify-center gap-2 text-center" id="flag-container">
+              <img 
+                src={brazilFlag} 
+                alt="Bandeira do Brasil"
+                className="w-28 h-auto rounded-lg shadow-md border border-slate-700/40 object-cover"
+                id="brazil-flag-image"
+                referrerPolicy="no-referrer"
+              />
+              <div className="text-[10px] text-slate-400 font-semibold font-sans tracking-wide uppercase">
+                Território Nacional
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Bottom Status / API Badge */}
@@ -585,7 +603,7 @@ export default function App() {
 
           {/* Footer */}
           <footer className="border-t border-slate-200/60 pt-6 text-center text-xs text-slate-400 flex flex-col sm:flex-row justify-between items-center gap-4" id="app-footer">
-            <p>© 2026 Auditoria Independente de Indicadores Sociais (IBGE SIDRA). Todos os direitos reservados.</p>
+            <p>© 2026 Auditoria Independente de Indicadores Sociais (IBGE SIDRA). Desenvolvido por Oséias Magalhães. Todos os direitos reservados.</p>
             <div className="flex gap-4" id="footer-links">
               <a
                 href="https://sidra.ibge.gov.br"
